@@ -310,7 +310,10 @@ export class BaseLLMVisionCard extends HTMLElement {
                 </div>
             `;
 
-        const wrapper = document.createElement('div');
+        // A modal <dialog> is drawn in the top layer, so the popup also shows
+        // above (and stays usable inside) a modal dialog the card is placed in.
+        const wrapper = document.createElement('dialog');
+        wrapper.className = `${overlayClass}-dialog`;
         wrapper.innerHTML = `
                 <div class="${overlayClass}">
                     <div class="${contentClass}">
@@ -318,6 +321,16 @@ export class BaseLLMVisionCard extends HTMLElement {
                     </div>
                 </div>
                 <style>
+                    .${overlayClass}-dialog {
+                        padding: 0;
+                        border: none;
+                        background: none;
+                        color: inherit;
+                        max-width: none;
+                        max-height: none;
+                        overflow: visible;
+                    }
+                    .${overlayClass}-dialog::backdrop { background: none; }
                     .${overlayClass} {
                         position: fixed;
                         inset: 0;
@@ -540,6 +553,16 @@ export class BaseLLMVisionCard extends HTMLElement {
         };
         document.addEventListener('keydown', escHandler);
         wrapper._escHandler = escHandler;
+        // Close requests (Escape, Android back) fade the popup out like the close
+        // button; if the browser closes the dialog itself, clean up right away.
+        wrapper.addEventListener('cancel', (ev) => {
+            ev.preventDefault();
+            // Android back arrives here instead of as popstate: consume the
+            // history entry pushed above, popstateHandler then closes the popup
+            if (history.state && history.state.popupOpen) history.back();
+            else this.closePopup(wrapper, overlayClass, popstateHandler, escHandler);
+        });
+        wrapper.addEventListener('close', () => { if (wrapper.isConnected) this.closePopup(wrapper, overlayClass, popstateHandler, escHandler); });
 
         // Menu toggle and outside-click close
         const menuBtn = wrapper.querySelector(`.${menuBtnClass}`);
@@ -669,7 +692,8 @@ export class BaseLLMVisionCard extends HTMLElement {
             if (el.disabled) return;
             const fdOverlayClass = `${prefix}-feedback-detail-overlay`;
             const fdContentClass = `${prefix}-feedback-detail-content`;
-            const fdWrapper = document.createElement('div');
+            const fdWrapper = document.createElement('dialog');
+            fdWrapper.className = `${fdOverlayClass}-dialog`;
 
             // Reasons list
             const reasons = [
@@ -719,6 +743,8 @@ export class BaseLLMVisionCard extends HTMLElement {
                     </div>
                 </div>
                 <style>
+                    .${fdOverlayClass}-dialog { padding: 0; border: none; background: none; color: inherit; max-width: none; max-height: none; overflow: visible; }
+                    .${fdOverlayClass}-dialog::backdrop { background: none; }
                     .${fdOverlayClass} { position: fixed; inset: 0; display:flex;align-items:center;justify-content:center;z-index:1100;background:rgba(0,0,0,0.45); }
                     .${fdContentClass} { position:relative; background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color); padding: 18px; border-radius:12px; width: 520px; max-width: calc(100% - 40px); max-height: calc(100vh - 40px); overflow-y: auto; }
                     .${fdContentClass} h2 { margin:0 0 8px 0; text-align:center }
@@ -761,6 +787,7 @@ export class BaseLLMVisionCard extends HTMLElement {
 
             const removeFd = () => {
                 if (fdWrapper._escHandler) document.removeEventListener('keydown', fdWrapper._escHandler);
+                if (fdWrapper.open) fdWrapper.close();
                 if (fdWrapper.parentElement) document.body.removeChild(fdWrapper);
             };
 
@@ -804,6 +831,7 @@ export class BaseLLMVisionCard extends HTMLElement {
             overlayEl.addEventListener('click', (ev) => { if (ev.target === overlayEl) removeFd(); });
             fdWrapper._escHandler = (ev) => { if (ev.key === 'Escape') removeFd(); };
             document.addEventListener('keydown', fdWrapper._escHandler);
+            fdWrapper.addEventListener('close', removeFd);
 
             // Make reason buttons immediately advance to page 2
             const reasonBtns = fdWrapper.querySelectorAll(`.${prefix}-fd-reason-btn`);
@@ -953,6 +981,7 @@ export class BaseLLMVisionCard extends HTMLElement {
             });
 
             document.body.appendChild(fdWrapper);
+            fdWrapper.showModal();
         };
 
         const showSnackbar = (message) => {
@@ -986,20 +1015,31 @@ export class BaseLLMVisionCard extends HTMLElement {
         }
 
         document.body.appendChild(wrapper);
+        wrapper.showModal();
         requestAnimationFrame(() => overlayEl.classList.add('show'));
     }
 
     closePopup(wrapper, overlayClass, popstateHandler, escHandler) {
         const overlay = wrapper.querySelector(`.${overlayClass}`);
         overlay.classList.remove('show');
-        overlay.addEventListener('transitionend', () => {
+        const remove = () => {
             if (wrapper._escHandler) document.removeEventListener('keydown', wrapper._escHandler);
+            // close() before removing so focus goes back to where it was
+            if (wrapper.open) wrapper.close();
             try {
                 document.body.removeChild(wrapper);
             } catch (err) {
                 // already removed
             }
-        }, { once: true });
+        };
+        // A closed dialog is hidden, so no transition will run
+        if (wrapper.open) {
+            overlay.addEventListener('transitionend', remove, { once: true });
+            // Fallback in case no transition runs, so the modal never stays open
+            setTimeout(remove, 300);
+        } else {
+            remove();
+        }
         if (history.state && history.state.popupOpen) {
             history.replaceState(null, '');
         }
