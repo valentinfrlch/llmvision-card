@@ -562,7 +562,7 @@ export class BaseLLMVisionCard extends HTMLElement {
             if (history.state && history.state.popupOpen) history.back();
             else this.closePopup(wrapper, overlayClass, popstateHandler, escHandler);
         });
-        wrapper.addEventListener('close', () => this.closePopup(wrapper, overlayClass, popstateHandler, escHandler));
+        wrapper.addEventListener('close', () => { if (wrapper.isConnected) this.closePopup(wrapper, overlayClass, popstateHandler, escHandler); });
 
         // Menu toggle and outside-click close
         const menuBtn = wrapper.querySelector(`.${menuBtnClass}`);
